@@ -137,5 +137,125 @@ class CrudRestApi(
         return response
     
     def destroy(self, request, *args, **kwargs):
-        return super().destroy(request, *args, **kwargs)
+        # Most of the changes are done inside this function only/
+        if self.disallowed_methods:
+            if request.method in self.disallowed_methods:
+                raise serializers.ValidationError("Delete method is not allowed.")
+        instance = super().get_object()
+        is_instance_creater_admin_owner = None
+        if hasattr(instance, "created_by"):
+            is_instance_creater_admin_owner = (
+                (instance.created_by == request.member)
+                (request.membee.role.is_admin)
+                (request.member.role.is_owner)
+            )
+        if hasattr(instance, "owner_organization"):
+            is_instance_same_org = instance.owner_organization == request.organization
+        is_deleted = False
+        if instance._meta.model.__name__ == "RoomsV3":
+            return Response(
+                {
+                    "status": False,
+                    "data": {},
+                    "message": "You have no permission to delete this room.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if instance._meta.model.__name__ == "TextureV3":
+            if (is_instance_same_org and is_instance_creater_admin_owner):
+                respponse_message = {}
+                render_obj = Renders.objects.filter(
+                    texture__in=[instance.id],status=2)
+                if not render_obj:
+                    texture_trash_obj = Trash.objects.filter(texture=instance).first()
+                    if instance.is_map:
+                        if texture_trash_obj:
+                            texture_trash_obj.name = (instance.name,)
+                            texture_trash_obj.model_type = (Trash.MODEL_TYPE.UPLOADS,)
+                            texture_trash_obj.created_by_id = (
+                                instance.created_by.user.id,
+                            )
+                            texture_trash_obj.deleted_by = (request.user,)
+                            texture_trash_obj.created_by_member = (request.member,)
+                            texture_trash_obj.deleted_by_member = (request.member,)
+                            texture_trash_obj.organization = (request.organization,)
+                            texture_trash_obj.save()
+                        else:
+                            Trash.objects.create(
+                                texture=instance,
+                                name=instance.name,
+                                model_type=Trash.MODEL_TYPE.UPLOADS,
+                                created_by_id=instance.created_by.user.id,
+                                deleted_by=request.user,
+                                created_by_member=request.member,
+                                deleted_by_member=request.member,
+                                organization=request.organization,
+                                thumb = instance.thumbnail.name,
+                            )
+                    else:
+                        if texture_trash_obj:
+                            texture_trash_obj.name = instance.name
+                            texture_trash_obj.model_type = Trash.MODEL_TYPE.UPLOADS
+                            texture_trash_obj.created_by_id = instance.created_by.user.id
+                            texture_trash_obj.deleted_by = request.user
+                            texture_trash_obj.created_by_member = request.member
+                            texture_trash_obj.deleted_by_member = request.member
+                            texture_trash_obj.organization = request.organization
+                            texture_trash_obj.save()
+                        else:
+                            Trash.objects.create(
+                                texture=instance,
+                                name=instance.name,
+                                model_type=Trash.MODEL_TYPE.UPLOADS,
+                                created_by_id=instance.created_by.user.id,
+                                deleted_by=request.user,
+                                created_by_member=request.member,
+                                deleted_by_member=request.member,
+                                organization=request.organization,
+                                thumb = instance.thumbnail.name,
+                            )
+                    instance.is_removed = True
+                    isinstance.save()
+                    texture_content = ContentType.objects.get_for_model(TextureV3)
+                    RecentFiles.objects.filter(
+                        object_id=instance.id, content_type=texture_content
+                    ).delete()
+                    is_deleted = True
+                else:
+                    return Response(
+                        {
+                            "status": False,
+                            "data": {},
+                            "message": "This texture is in use in some renders. Cannot delete.",
+                        },
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+        
+        if isinstance._meta.model.__name__ == "Layout":
+            return Response(
+                {
+                    "status": False,
+                    "data": {},
+                    "message": "You have no permission to delete this layout.",
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        
+        if instance.meta.model.__name__ not in ["TextureV3", "RoomsV3", "Layout"]:
+            instance.delete()
+            is_deleted = True
+
+        if is_deleted:
+            return get_generic_response(
+                data={},
+                message="Deleted successfully.",
+                status_code=status.HTTP_200_OK,
+            )
+        else:
+            return get_generic_response(
+                data={},
+                message="You do not have permission to delete this object.",
+                status=False,
+                status_code=status.HTTP_403_FORBIDDEN,
+            )
     
